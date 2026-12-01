@@ -47,18 +47,12 @@ class Updater extends EventEmitter {
         if (this.state.status === 'downloading') return this.state;
         this.set({ status: 'checking', error: null });
         try {
-            const response = await fetch(`https://api.github.com/repos/${this.repo}/releases/latest`, {
-                headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'DropMiner' },
-                signal: AbortSignal.timeout(20000)
-            });
-            if (response.status === 404) {
+            const release = await this.latestRelease();
+            if (!release) {
                 this.set({ status: 'latest', checkedAt: Date.now() });
                 return this.state;
             }
-            if (!response.ok) throw new Error(`GitHub HTTP ${response.status}`);
-            const release = await response.json();
-            const version = String(release.tag_name || release.name || '').replace(/^v/i, '');
-            const asset = (release.assets || []).find(a => /setup.*\.exe$/i.test(a.name)) || (release.assets || []).find(a => /\.exe$/i.test(a.name));
+            const { version, asset } = release;
             // Only installers from this GitHub account. Any of its repos: a renamed repo hands out links with its new name.
             const owner = this.repo.split('/')[0].replace(/[.]/g, '\\.');
             const fromOwner = new RegExp(`^https://github\\.com/${owner}/(?!\\.\\.?/)[\\w.-]+/releases/download/`, 'i');
@@ -88,6 +82,70 @@ class Updater extends EventEmitter {
             this.set({ status: this.state.version && newer(this.state.version, this.current) ? 'available' : 'error', error: error.message, checkedAt: Date.now() });
         }
         return this.state;
+    }
+
+    /** The newest release: { version, asset, body, html_url, published_at }, or null when there is none. */
+    async latestRelease() {
+        let apiError;
+        try {
+            return await this.fromApi();
+        } catch (error) {
+            apiError = error;
+        }
+        // GitHub's API only allows about 60 checks an hour per internet address, and many people can share one
+        // address. The normal release page has no such limit, so use it when the API says no.
+        try {
+            return await this.fromPage();
+        } catch (error) {
+            throw new Error(`${apiError.message}; release page: ${error.message}`);
+        }
+    }
+
+    async fromApi() {
+        const response = await fetch(`https://api.github.com/repos/${this.repo}/releases/latest`, {
+            headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'DropMiner' },
+            signal: AbortSignal.timeout(20000)
+        });
+        if (response.status === 404) return null;
+        if (!response.ok) throw new Error(`GitHub HTTP ${response.status}`);
+        const release = await response.json();
+        const assets = release.assets || [];
+        return {
+            ...release,
+            version: String(release.tag_name || release.name || '').replace(/^v/i, ''),
+            asset: assets.find(a => /setup.*\.exe$/i.test(a.name)) || assets.find(a => /\.exe$/i.test(a.name)) || null
+        };
+    }
+
+    async fromPage() {
+        // github.com/<repo>/releases/latest answers with a redirect to /releases/tag/<newest tag>.
+        const response = await fetch(`https://github.com/${this.repo}/releases/latest`, {
+            redirect: 'manual', headers: { 'User-Agent': 'DropMiner' }, signal: AbortSignal.timeout(20000)
+        });
+        const location = response.headers.get('location') || '';
+        const tag = (/\/releases\/tag\/([\w.-]+)$/.exec(location) || [])[1];
+        if (!tag) {
+            if (response.status >= 300 && response.status < 400 && /\/releases\/?$/.test(location)) return null; // no releases yet
+            throw new Error(`HTTP ${response.status}`);
+        }
+        const version = tag.replace(/^v/i, '');
+        // The publisher uploads "DropMiner Setup x.y.z.exe", which GitHub stores as DropMiner.Setup.x.y.z.exe.
+        const name = `DropMiner.Setup.${version}.exe`;
+        const repoPath = (/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\//.exec(location) || [])[1] || this.repo;
+        let body = '';
+        try {
+            const notes = await fetch(`https://raw.githubusercontent.com/${repoPath}/${tag}/patch-notes/${version}.md`, {
+                headers: { 'User-Agent': 'DropMiner' }, signal: AbortSignal.timeout(15000)
+            });
+            if (notes.ok) body = await notes.text();
+        } catch { /* the notes are a nice extra */ }
+        return {
+            version,
+            body,
+            html_url: `https://github.com/${repoPath}/releases/tag/${tag}`,
+            published_at: null,
+            asset: { name, size: 0, browser_download_url: `https://github.com/${repoPath}/releases/download/${tag}/${name}` }
+        };
     }
 
     /** Downloads the new installer and starts it. onReady() is called right before DropMiner should quit. */
