@@ -1,0 +1,12 @@
+node_modules/
+dist/
+logs/
+*.log
+probe-free.txt
+.env*
+*.pem
+*.key
+.DS_Store
+Thumbs.db
+
+.src-backup/

@@ -1,0 +1,53 @@
+{
+  "name": "dropminer",
+  "productName": "DropMiner",
+  "version": "2.8.4",
+  "description": "Earns your Twitch and Kick drops while you play, and finds free games and giveaways. Windows app.",
+  "main": "main.js",
+  "author": "Bunny",
+  "license": "GPL-3.0-or-later",
+  "homepage": "https://github.com/BABY-beep/DropMiner",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/BABY-beep/DropMiner.git"
+  },
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "node scripts/pack.js"
+  },
+  "devDependencies": {
+    "electron": "^39.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "dz.bunny.dropminer",
+    "productName": "DropMiner",
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "renderer/**/*",
+      "assets/**/*",
+      "!scripts/**",
+      "!.src-backup/**",
+      "!*.bat",
+      "!README.md"
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  },
+  "dropminer": {
+    "updateRepo": "BABY-beep/DropMiner",
+    "bridgeRepo": "BABY-beep/drop-update"
+  }
+}

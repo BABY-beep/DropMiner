@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data:; font-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'">
+    <title>DropMiner</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <header class="titlebar">
+        <div class="brand"><img src="mark.png" alt=""><span>DropMiner</span></div>
+        <div class="titlebar-status" id="titlebar-status" aria-live="polite"></div>
+        <div class="titlebar-actions" id="titlebar-actions"></div>
+    </header>
+
+    <div class="shell">
+        <nav class="rail" aria-label="Pages">
+            <div class="rail-group">
+                <button class="nav" data-page="home"><i data-icon="mining"></i><span data-i18n="Mining">Mining</span></button>
+            </div>
+            <div class="rail-group">
+                <button class="nav" data-page="drops"><i data-icon="drops"></i><span data-i18n="Live drops">Live drops</span><em class="nav-count" id="count-drops"></em></button>
+                <button class="nav" data-page="campaigns"><i data-icon="campaigns"></i><span data-i18n="My campaigns">My campaigns</span></button>
+                <button class="nav" data-page="inventory"><i data-icon="inventory"></i><span data-i18n="Inventory">Inventory</span></button>
+            </div>
+            <div class="rail-group" id="rail-free">
+                <button class="nav" data-page="free"><i data-icon="giftOpen"></i><span data-i18n="Free games">Free games</span><em class="nav-count" id="count-free"></em></button>
+                <button class="nav" data-page="giveaways"><i data-icon="sparkle"></i><span data-i18n="Giveaways">Giveaways</span><em class="nav-count" id="count-give"></em></button>
+            </div>
+            <div class="rail-group">
+                <button class="nav" data-page="games"><i data-icon="games"></i><span data-i18n="My games">My games</span></button>
+                <button class="nav" data-page="accounts"><i data-icon="accounts"></i><span data-i18n="Accounts">Accounts</span></button>
+                <button class="nav" data-page="notifications"><i data-icon="bell"></i><span data-i18n="Notifications">Notifications</span></button>
+                <button class="nav" data-page="settings"><i data-icon="settings"></i><span data-i18n="Settings">Settings</span></button>
+            </div>
+            <div class="rail-foot">
+                <button class="nav" data-page="logs"><i data-icon="logs"></i><span data-i18n="Logs">Logs</span></button>
+                <div class="rail-version" id="rail-version"></div>
+            </div>
+        </nav>
+        <main id="content" tabindex="-1"></main>
+    </div>
+
+    <div class="drawer" id="drawer" hidden></div>
+
+    <div class="modal-backdrop" id="login-modal" hidden>
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="login-title">
+            <h2 class="modal-title" id="login-title" data-i18n="Add account">Add account</h2>
+            <ol class="steps" id="login-steps"></ol>
+            <p class="modal-text" id="login-text"></p>
+            <div class="device-code" id="login-code" hidden></div>
+            <div class="waiting"><span class="spinner"></span><span data-i18n="Waiting for you in the login window">Waiting for you in the login window</span></div>
+            <p class="fineprint"><i data-icon="shield"></i><span data-i18n="You type your password on the real Twitch or Kick page. DropMiner never sees it.">You type your password on the real Twitch or Kick page. DropMiner never sees it.</span></p>
+            <div class="modal-actions"><button class="btn ghost" id="login-cancel" data-i18n="Cancel">Cancel</button></div>
+        </div>
+    </div>
+
+    <div class="toasts" id="toasts" aria-live="polite"></div>
+    <script src="i18n.js"></script>
+    <script src="icons.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
