@@ -237,7 +237,10 @@ class TwitchMiner extends BaseMiner {
             campaigns.push({
                 ...feedCampaign,
                 connected: this.connectedFor(feedCampaign.game, null, feedCampaign.linkUrl),
-                rewards: feedCampaign.rewards.map(r => ({ ...r, ...this.claimStatus(r, feedCampaign, awarded, false) }))
+                rewards: feedCampaign.rewards.map(r => {
+                    const shared = (r.benefitIds || []).some(id => feedCampaign.rewards.filter(o => (o.benefitIds || []).includes(id)).length > 1);
+                    return { ...r, ...this.claimStatus(r, feedCampaign, awarded, false, shared) };
+                })
             });
         }
         for (const campaign of campaigns) campaign.linkGuess = this.linkGuess(campaign);
@@ -251,13 +254,16 @@ class TwitchMiner extends BaseMiner {
      * from another campaign. Both count as done, so the miner doesn't watch for them.
      * Repeatable rewards (loot boxes, chests, boosts...) are never blocked by other campaigns.
      */
-    claimStatus(reward, campaign, awarded, isClaimed) {
+    claimStatus(reward, campaign, awarded, isClaimed, sharedInCampaign = false) {
         const done = { claimed: true, owned: false, claimedAt: null };
         if (isClaimed) return done;
         const local = this.store.data.claimedDrops?.[`${campaign.id}:${reward.id}`];
         if (local) return { ...done, claimedAt: local };
         const ids = (reward.benefitIds || []).filter(Boolean);
         const notDone = { claimed: false, owned: false, claimedAt: null };
+        // Several drops in this campaign give the very same reward (5 x "100 Comp Points" for 4h, 6h, 8h...).
+        // Your inventory can't say which of them you already got, so only Twitch's own per-drop flag counts.
+        if (sharedInCampaign) return notDone;
         if (!ids.length || !ids.every(id => awarded.has(id))) return notDone;
         const at = Math.max(...ids.map(id => awarded.get(id) || 0)) || null;
 
@@ -322,6 +328,9 @@ class TwitchMiner extends BaseMiner {
         const channels = allow && allow.isEnabled !== false && Array.isArray(allow.channels)
             ? allow.channels.map(ch => ({ id: ch.id, login: String(ch.name || ch.login || '').toLowerCase(), displayName: ch.displayName || ch.name })).filter(ch => ch.login)
             : [];
+        // How many drops in this campaign give each reward.
+        const benefitUses = new Map();
+        for (const d of drops) for (const id of new Set((d.benefitEdges || []).map(e => e.benefit?.id).filter(Boolean))) benefitUses.set(id, (benefitUses.get(id) || 0) + 1);
         return {
             platform: 'twitch',
             id: c.id,
@@ -342,7 +351,8 @@ class TwitchMiner extends BaseMiner {
             rewards: drops.map(d => {
                 const benefits = (d.benefitEdges || []).map(e => e.benefit).filter(Boolean);
                 const name = benefits.map(b => b.name).filter(Boolean).join(', ') || d.name;
-                const status = this.claimStatus({ id: d.id, name, benefitIds: benefits.map(b => b.id) }, { id: c.id, startAt: start }, awarded, d.self?.isClaimed);
+                const shared = benefits.some(b => (benefitUses.get(b.id) || 0) > 1);
+                const status = this.claimStatus({ id: d.id, name, benefitIds: benefits.map(b => b.id) }, { id: c.id, startAt: start }, awarded, d.self?.isClaimed, shared);
                 return {
                     id: d.id,
                     name,

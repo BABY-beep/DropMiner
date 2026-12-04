@@ -7,7 +7,7 @@ const REPEATABLE = [
     /\bpacks?\b/i, /\bbundles?\b/i, /\bboost(er|s)?\b/i, /\bxp\b/i, /\bexp\b/i, /experience/i,
     /\bcoins?\b/i, /\bcredits?\b/i, /currency/i, /\bgems?\b/i, /crystals?/i, /\btokens?\b/i,
     /tickets?/i, /\bkeys?\b/i, /\bcaches?\b/i, /supply/i, /materials?/i, /\bpotions?\b/i,
-    /\bscrolls?\b/i, /vouchers?/i, /\borbs?\b/i, /\bshards?\b/i, /\bfragments?\b/i, /\bsilver\b/i,
+    /\bscrolls?\b/i, /vouchers?/i, /\borbs?\b/i, /\bshards?\b/i, /\bfragments?\b/i, /\bsilver\b/i, /\bpoints?\b/i,
     /\btier skips?\b/i, /\bhour reward\b/i, /(^|\s)[x×*]\s?\d+/i, /\d+\s?[x×]\b/i, /\b\d+\s*(min|minute|hour|hr|day)s?\b/i
 ];
 
