@@ -515,6 +515,14 @@ class BaseMiner extends EventEmitter {
         const now = Date.now();
         const value = Math.max(minutes ?? -1, this.campaignMinutes() ?? -1);
         if (value < 0) return;
+        // Minutes went backwards: Twitch moved to another campaign on the same stream. Measure again from here.
+        const lastSample = cur.samples?.[cur.samples.length - 1];
+        if (lastSample && value < lastSample.value) {
+            cur.samples = [];
+            cur.paceFrom = now;
+            cur.reloadedAt = null;
+            cur.lastMinutes = value;
+        }
         if (value > (cur.lastMinutes ?? -1)) {
             if (cur.lastMinutes != null) cur.lastProgressAt = now;
             cur.lastMinutes = value;

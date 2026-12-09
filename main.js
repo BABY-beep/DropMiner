@@ -620,10 +620,44 @@ app.on('browser-window-created', (_event, win) => {
     });
 });
 
+/**
+ * The Chrome version to show websites. Chrome ships a new version about every 4 weeks (Chrome 143 came out on
+ * 2 Dec 2025), so stay one behind the newest: always a real, current version, never older than DropMiner's own.
+ */
+function currentChromeMajor() {
+    const own = Number(String(process.versions.chrome || '0').split('.')[0]) || 0;
+    const estimate = 143 + Math.floor((Date.now() - Date.UTC(2025, 11, 2)) / (28 * 864e5)) - 1;
+    return Math.max(own, estimate);
+}
+
+/** Browsers also send their version in "client hints" headers: make them match the version above. */
+function matchClientHints(ses, major) {
+    if (!ses || ses.__hintsMatched) return;
+    ses.__hintsMatched = true;
+    const brands = `"Chromium";v="${major}", "Google Chrome";v="${major}", "Not_A Brand";v="99"`;
+    const full = `"Chromium";v="${major}.0.0.0", "Google Chrome";v="${major}.0.0.0", "Not_A Brand";v="99.0.0.0"`;
+    ses.webRequest.onBeforeSendHeaders((details, callback) => {
+        const headers = details.requestHeaders;
+        for (const key of Object.keys(headers)) {
+            const name = key.toLowerCase();
+            if (name === 'sec-ch-ua') headers[key] = brands;
+            else if (name === 'sec-ch-ua-full-version-list') headers[key] = full;
+            else if (name === 'sec-ch-ua-full-version') headers[key] = `"${major}.0.0.0"`;
+        }
+        callback({ requestHeaders: headers });
+    });
+}
+
 app.whenReady().then(() => {
     app.setAppUserModelId('dz.bunny.dropminer');
-    // Look like normal Chrome: Twitch/Kick/Google logins reject browsers that say "Electron".
-    app.userAgentFallback = app.userAgentFallback.replace(/\s?(Electron|dropminer)\/\S+/gi, '');
+    // Look like a normal, current Chrome: Twitch/Kick/Google logins reject browsers that say "Electron",
+    // and Twitch's player can refuse browsers it thinks are too old.
+    const chromeMajor = currentChromeMajor();
+    app.userAgentFallback = app.userAgentFallback
+        .replace(/\s?(Electron|dropminer)\/\S+/gi, '')
+        .replace(/Chrome\/[\d.]+/, `Chrome/${chromeMajor}.0.0.0`);
+    matchClientHints(session.defaultSession, chromeMajor);
+    app.on('session-created', ses => matchClientHints(ses, chromeMajor));
     // Logs also go into DropMiner\logs next to the app (when run from the folder), so they're easy to send.
     logger.init([path.join(app.getPath('userData'), 'logs'), ...(app.isPackaged ? [] : [path.join(__dirname, 'logs')])]);
     store = new Store({ log: logger.scoped('store') });

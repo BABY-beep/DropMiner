@@ -11,27 +11,18 @@ try { app?.on?.('before-quit', () => { quitting = true; }); } catch { /* tests *
 
 const RECYCLE_MS = 6 * 3600 * 1000; // a fresh player page every 6 hours (Twitch's player slowly eats memory)
 
+// Twitch changed how its player stores its settings (Dec 2026): the old-style values DropMiner used to write
+// ("video-quality", "video-muted", "volume", ...) now crash the player ("An error occurred. Please try again.").
+// So DropMiner removes them and lets Twitch keep its own settings. The hidden player is muted by the app itself.
 const TWITCH_PREP = `
     try {
-        localStorage.setItem('video-quality', JSON.stringify({ default: '160p30' }));
-        localStorage.setItem('mature', 'true');
-        localStorage.setItem('content-classification-labels-acknowledged', 'true');
-        localStorage.setItem('video-muted', JSON.stringify({ default: false }));
-        localStorage.setItem('volume', '0.5');
+        for (const key of ['video-quality', 'video-muted', 'volume', 'mature', 'content-classification-labels-acknowledged']) {
+            localStorage.removeItem(key);
+        }
     } catch (e) {}
     true;
 `;
-
-// Shown in a window: let Twitch pick the quality (the hidden player is forced to the lowest one).
-const TWITCH_PREP_VIEW = `
-    try {
-        localStorage.removeItem('video-quality');
-        localStorage.setItem('mature', 'true');
-        localStorage.setItem('content-classification-labels-acknowledged', 'true');
-        localStorage.setItem('video-muted', JSON.stringify({ default: false }));
-    } catch (e) {}
-    true;
-`;
+const TWITCH_PREP_VIEW = TWITCH_PREP;
 
 // Clicks "start watching" / mature gates, declines optional cookies, keeps the video playing.
 const KEEP_ALIVE = `
@@ -60,7 +51,11 @@ const KEEP_ALIVE = `
     const offlineEl = document.querySelector('[data-a-target="player-overlay-offline"], .video-player [class*="offline"], [data-a-target="video-player"] [class*="offline"], [class*="channel-root__player"] [class*="offline"]');
     const offline = !video && /offline|is not live|not currently live/i.test(offlineEl?.innerText || '');
     const path = (location.pathname.split('/')[1] || '').toLowerCase();
-    return { state, offline, path, title: document.title, at: Date.now() };
+    // Twitch's own player error screen ("An error occurred. Please try again. (Error #2000)").
+    const errorEl = document.querySelector('[data-a-target="player-overlay-content-gate"], [data-a-target="player-error-overlay"], .content-overlay-gate, [class*="content-overlay-gate"]') || document.querySelector('[data-a-target="video-player"]');
+    const errorText = (errorEl?.innerText || '').replace(/\\s+/g, ' ').trim();
+    const playerError = /error occurred|error #?\\d+/i.test(errorText) ? (errorText.match(/#\\s?\\d+/) || [''])[0].replace(/\\s/g, '') || 'no code' : null;
+    return { state, offline, path, playerError, title: document.title, at: Date.now() };
 })();
 `;
 
@@ -161,6 +156,84 @@ class Watcher {
             }, 20000);
         });
         win.webContents.on('responsive', () => clearTimeout(frozen));
+        if (this.platform === 'twitch') this._playerDiagnostics(win);
+    }
+
+    /**
+     * Writes to the Logs exactly what Twitch's player answered when it fails: the video server's reply
+     * (usher/ttvnw), the playback token answer, failed video requests and the player's own console errors.
+     * Each page load reports at most a few lines.
+     */
+    _playerDiagnostics(win) {
+        const wc = win.webContents;
+        let budget = 0;
+        wc.on('did-start-navigation', (_e, _url, _inPlace, isMain) => { if (isMain) budget = 8; });
+        const report = text => {
+            if (budget <= 0) return;
+            budget--;
+            this.log.debug(`Player check: ${String(text).replace(/\s+/g, ' ').slice(0, 400)}`);
+        };
+        wc.on('console-message', (...args) => {
+            const details = args[0] && typeof args[0] === 'object' && 'message' in args[0] ? args[0] : { level: args[1], message: args[2] };
+            const level = details.level;
+            const message = String(details.message || '');
+            const isError = level === 3 || level === 'error' || level === 2 || level === 'warning';
+            // Twitch's player crashed on its own stored settings: wipe Twitch's site storage once (you stay
+            // signed in, that's a cookie) and open the stream again.
+            if (/error-boundary.*VideoPlayer|VideoPlayer.*unhandled exception/i.test(message) && !this._storageReset) {
+                this._storageReset = true;
+                this.log.warn('Twitch\'s player crashed on its saved settings: clearing them and reopening the stream.');
+                wc.executeJavaScript('try { localStorage.clear(); sessionStorage.clear(); } catch (e) {} true;')
+                    .catch(() => {})
+                    .then(() => { if (!win.isDestroyed() && this.channel) return this.reload(); })
+                    .catch(() => {});
+            }
+            // Normal player chatter and Twitch's own drop-progress widget (DropMiner doesn't use it) aren't problems.
+            if (/playback-monitor|moving to buffered region|DropChannelCampaignsProgress/i.test(message)) return;
+            if (isError && /player|playback|usher|ttvnw|manifest|hls|mediasource|media_err|error code|integrity|access.?token/i.test(message)) {
+                report(`console: ${message}`);
+            }
+        });
+        const dbg = wc.debugger;
+        try { dbg.attach('1.3'); } catch { return; }
+        const watched = url => /usher\.ttvnw\.net|\.ttvnw\.net|\.hls\.ttvnw|gql\.twitch\.tv|passport\.twitch\.tv|\.playlist\.live-video\.net/i.test(url);
+        const pending = new Map();
+        dbg.on('message', async (_event, method, params) => {
+            try {
+                if (method === 'Network.requestWillBeSent' && watched(params.request.url)) {
+                    const body = params.request.postData || '';
+                    pending.set(params.requestId, { url: params.request.url, token: /PlaybackAccessToken/.test(body) });
+                } else if (method === 'Network.responseReceived') {
+                    const req = pending.get(params.requestId);
+                    if (!req) return;
+                    req.status = params.response.status;
+                } else if (method === 'Network.loadingFinished') {
+                    const req = pending.get(params.requestId);
+                    pending.delete(params.requestId);
+                    if (!req) return;
+                    const host = new URL(req.url).host + new URL(req.url).pathname.slice(0, 40);
+                    if (req.status >= 400 || req.token) {
+                        const { body } = await dbg.sendCommand('Network.getResponseBody', { requestId: params.requestId }).catch(() => ({ body: '' }));
+                        if (req.token) {
+                            if (/error|null/i.test(body) && !/"signature":"[0-9a-f]+"/i.test(body)) report(`playback token answer: ${body}`);
+                            else if (/"value":"(\{.*?\})"/.test(body)) {
+                                const value = body.match(/"value":"(\{.*?\})","signature"/);
+                                const info = value ? value[1].replace(/\\"/g, '"') : '';
+                                const flags = info.match(/"(authorization|forbidden|reason|restricted_bitrates|geoblock_reason|ci_gb)":[^,}]+/g);
+                                if (flags && /forbidden":true|reason":"[^"]+"|geoblock_reason":"[^"]+"/.test(flags.join())) report(`playback token says: ${flags.join(', ')}`);
+                            }
+                        } else {
+                            report(`${host} answered HTTP ${req.status}: ${body || '(empty)'}`);
+                        }
+                    }
+                } else if (method === 'Network.loadingFailed') {
+                    const req = pending.get(params.requestId);
+                    pending.delete(params.requestId);
+                    if (req && !params.canceled) report(`${new URL(req.url).host} failed: ${params.errorText}${params.blockedReason ? ` (blocked: ${params.blockedReason})` : ''}`);
+                }
+            } catch { /* never let diagnostics break the player */ }
+        });
+        dbg.sendCommand('Network.enable').catch(() => {});
     }
 
     _createHiddenWindow() {
@@ -266,7 +339,7 @@ class Watcher {
         if (!this.win || this.win.isDestroyed()) this.win = this._createWindow();
         const win = this.win;
         if (this.platform === 'twitch' && !this.preparedQuality) {
-            // Set the lowest player quality on the twitch.tv origin before the player starts.
+            // Clean up old player settings on the twitch.tv origin before the player starts.
             await withTimeout(win.loadURL('https://www.twitch.tv/robots.txt'), 30000, 'Opening Twitch').catch(() => {});
             if (win.isDestroyed()) return;
             await withTimeout(win.webContents.executeJavaScript(this.visible ? TWITCH_PREP_VIEW : TWITCH_PREP), 10000, 'Player setup').catch(() => {});
@@ -323,6 +396,14 @@ class Watcher {
                 await withTimeout(this.win.loadURL(this.url(this.channel)), 45000, 'Back to the stream').catch(() => {});
                 return null;
             }
+            const err = this.lastState.playerError;
+            if (err && err !== this._lastPlayerError) {
+                const why = /2000/.test(err) ? 'a network problem between your PC and Twitch, often a VPN such as Cloudflare WARP'
+                    : /1000|3000|4000/.test(err) ? 'the player could not load or play the video'
+                    : 'Twitch refused to play the stream for this account or connection';
+                this.log.warn(`Twitch's player shows an error (${err}): ${why}. If it keeps happening, turn off any VPN and check that this account can play streams on twitch.tv.`);
+            }
+            this._lastPlayerError = err || null;
             if (this.lastState.state === 'no-video' && this._noVideoSince && Date.now() - this._noVideoSince > 120000) {
                 this.log.warn('Player did not start, reloading the page.');
                 this._noVideoSince = null;
