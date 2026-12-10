@@ -33,6 +33,9 @@ contextBridge.exposeInMainWorld('api', {
     moveGame: (key, delta) => ipcRenderer.invoke('game:move', key, delta),
 
     saveSettings: patch => ipcRenderer.invoke('settings:save', patch),
+    pinCampaign: (platform, campaignId) => ipcRenderer.invoke('queue:pin', platform, campaignId),
+    moveQueue: (key, delta) => ipcRenderer.invoke('queue:move', key, delta),
+    clearQueue: () => ipcRenderer.invoke('queue:clear'),
     testDiscord: () => ipcRenderer.invoke('discord:test'),
     openExternal: url => ipcRenderer.invoke('open:external', url),
     openData: () => ipcRenderer.invoke('open:data'),

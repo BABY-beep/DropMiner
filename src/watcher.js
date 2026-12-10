@@ -24,6 +24,37 @@ const TWITCH_PREP = `
 `;
 const TWITCH_PREP_VIEW = TWITCH_PREP;
 
+// Picks the lowest quality in Twitch's own player menu (the hidden player only, to save data).
+// Done through the menu, like a person would, because Twitch no longer accepts a saved quality setting.
+const TWITCH_LOW_QUALITY = `
+(async () => {
+    if (window.__dmLowDone) return 'done';
+    window.__dmLowTries = (window.__dmLowTries || 0) + 1;
+    if (window.__dmLowTries > 4) return 'gave-up';
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const button = document.querySelector('[data-a-target="player-settings-button"]');
+    if (!button) return 'no-menu';
+    button.click();
+    await wait(350);
+    const item = document.querySelector('[data-a-target="player-settings-menu-item-quality"]');
+    if (!item) { button.click(); return 'no-quality'; }
+    item.click();
+    await wait(350);
+    const options = [...document.querySelectorAll('[data-a-target="player-settings-submenu-quality-option"]')]
+        .map(el => ({ el, input: el.querySelector('input'), text: (el.innerText || el.textContent || '').trim(), p: Number(((el.innerText || el.textContent || '').match(/(\\d{3,4})p/) || [])[1]) || 0 }))
+        .filter(o => o.p > 0);
+    if (!options.length) { button.click(); return 'no-options'; }
+    const lowest = options.sort((a, b) => a.p - b.p)[0];
+    const already = lowest.input ? lowest.input.checked : false;
+    if (!already) (lowest.input || lowest.el).click();
+    await wait(200);
+    const stillOpen = document.querySelector('[data-a-target="player-settings-submenu-quality-option"]');
+    if (stillOpen) button.click();
+    window.__dmLowDone = true;
+    return (already ? 'already ' : 'set ') + lowest.p + 'p';
+})()
+`;
+
 // Clicks "start watching" / mature gates, declines optional cookies, keeps the video playing.
 const KEEP_ALIVE = `
 (() => {
@@ -60,8 +91,9 @@ const KEEP_ALIVE = `
 `;
 
 class Watcher {
-    constructor({ partition, platform, log, showWindow, label, icon, onViewChange }) {
+    constructor({ partition, platform, log, showWindow, label, icon, onViewChange, lowQuality }) {
         this.partition = partition;
+        this.lowQuality = lowQuality || (() => true);
         this.platform = platform;
         this.log = log;
         this.showWindow = showWindow;
@@ -395,6 +427,13 @@ class Watcher {
                 this.lastState = null;
                 await withTimeout(this.win.loadURL(this.url(this.channel)), 45000, 'Back to the stream').catch(() => {});
                 return null;
+            }
+            if (this.platform === 'twitch' && !this.visible && this.lowQuality() && this.lastState?.state === 'playing') {
+                const done = await withTimeout(this.win.webContents.executeJavaScript(TWITCH_LOW_QUALITY), 8000, 'Quality').catch(() => null);
+                if (typeof done === 'string' && /^(set|already) /.test(done) && done !== this._lastQuality) {
+                    this._lastQuality = done;
+                    this.log.debug(`Hidden stream quality: ${done.replace(/^\w+ /, '')} (saves data).`);
+                }
             }
             const err = this.lastState.playerError;
             if (err && err !== this._lastPlayerError) {

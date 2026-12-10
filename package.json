@@ -1,8 +1,8 @@
 {
   "name": "dropminer",
   "productName": "DropMiner",
-  "version": "2.8.7",
-  "description": "Earns your Twitch and Kick drops while you play, and finds free games and giveaways. Windows app.",
+  "version": "2.8.8",
+  "description": "DropMiner (Drop Miner): a free, open-source Windows app that auto-watches and claims your Twitch and Kick drops while you play. Also finds free games and giveaways.",
   "main": "main.js",
   "author": "Bunny",
   "license": "GPL-3.0-or-later",

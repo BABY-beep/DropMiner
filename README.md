@@ -15,7 +15,7 @@
 
 <br>
 
-DropMiner is a free, open-source Windows app that earns Twitch and Kick drops for you. Add the games you care about, and it finds a stream with drops on, watches it in the background with no sound and no window, and claims the rewards when they unlock. It keeps going while you play, sleep or do anything else.
+**DropMiner** (also called Drop Miner, a Twitch drops miner) is a free, open-source Windows app that earns Twitch and Kick drops for you. Add the games you care about, and it finds a stream with drops on, watches it in the background with no sound and no window, and claims the rewards when they unlock. It keeps going while you play, sleep or do anything else.
 
 It also keeps an eye out for free stuff: paid games you can keep forever if you claim them in time, and giveaways for skins, items, DLC and betas.
 
@@ -26,6 +26,7 @@ All of the code is right here. Read it, build it yourself, or just download the 
 **Drops**
 - Earns drops on **Twitch and Kick**, on several accounts at the same time
 - Picks the campaigns that end soonest first, so nothing runs out on you
+- **Pin** the campaigns you want most (a skin, a Rust drop...) into a queue: DropMiner earns them first, in your order, and finishes each one before moving on
 - Claims rewards for you, or tells you when one is ready
 - Shows every live campaign, what it gives and how long is left
 - Want to see what it's watching? Open the stream in a small window, then hide it again

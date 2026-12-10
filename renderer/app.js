@@ -470,6 +470,62 @@ function lootCard(c) {
         <div class="loot-who">${plat(c.platform)}<span>${esc(c.login)}</span></div><div class="loot-time" data-ago="${c.at}"></div></div>`;
 }
 
+// ---- your queue: pinned campaigns are earned first, in your order ---------------------------------
+const queueKey = (platform, id) => `${platform}:${id}`;
+function queuePos(c) {
+    const i = (state.queue || []).findIndex(q => q.platform === c.platform && String(q.campaignId) === String(c.id));
+    return i < 0 ? null : i + 1;
+}
+function pinButton(c, done) {
+    const pos = queuePos(c);
+    if (pos) return `<button class="pin-btn is-pinned" data-act="pin" data-platform="${c.platform}" data-id="${esc(c.id)}" title="${t('Unpin. DropMiner goes back to its normal order for this campaign.')}">${icon('pin')}${t('Pinned #{n}', { n: pos })}</button>`;
+    if (done) return '';
+    return `<button class="pin-btn" data-act="pin" data-platform="${c.platform}" data-id="${esc(c.id)}" title="${t('Pin it: DropMiner earns your pinned campaigns first, in your order, and finishes each one before moving on.')}">${icon('pin')}${t('Pin')}</button>`;
+}
+function queueSection() {
+    const queue = state.queue || [];
+    if (!queue.length) {
+        return state.accounts.length ? `<p class="quiet queue-hint">${icon('pin')}${t('Want a skin first? Press Pin on a campaign in My campaigns or a game’s details. DropMiner earns your pinned campaigns first, in your order.')}</p>` : '';
+    }
+    const earning = new Set();
+    for (const m of state.miners) {
+        if (m.status !== 'MINING') continue;
+        const acc = state.accounts.find(a => a.id === m.accountId);
+        if (!acc || acc.paused) continue;
+        if (m.campaignId) earning.add(queueKey(m.platform, m.campaignId));
+        for (const x of m.also || []) earning.add(queueKey(m.platform, x.id));
+    }
+    const now = Date.now();
+    const rows = queue.map((q, i) => {
+        const key = queueKey(q.platform, q.campaignId);
+        const c = state.catalog.find(x => x.platform === q.platform && String(x.id) === String(q.campaignId));
+        const rewards = c ? c.rewards : [];
+        const done = c && rewards.length && rewards.every(r => rewardDone(c, r));
+        const ended = (c?.endAt || q.endAt) && (c?.endAt || q.endAt) < now;
+        const status = done ? `${icon('checkCircle')}${t('Done')}`
+            : ended ? `${icon('clock')}${t('Ended')}`
+                : earning.has(key) ? `${icon('mining')}<b class="gold-text">${t('Earning now')}</b>`
+                    : !c ? `${icon('clock')}${t('Loading drops')}…`
+                        : `${icon('tv')}${t('Waiting its turn, or for a streamer to go live')}`;
+        const open = rewards.filter(r => !rewardDone(c, r) && r.required);
+        const left = open.length ? Math.max(...open.map(r => r.required - Math.min(r.current || 0, r.required))) : 0;
+        return `<div class="queue-row ${done || ended ? 'is-done' : ''} ${earning.has(key) ? 'is-earning' : ''}">
+            <span class="order-num">${i + 1}</span>
+            <div class="queue-slots" data-pv-group>${rewards.slice(0, 3).map(r => slot(r.image, `sm ${rewardDone(c, r) ? 'is-claimed' : ''}`, Boolean(rewardDone(c, r)))).join('')}${rewards.length > 3 ? `<span class="more">+${rewards.length - 3}</span>` : ''}</div>
+            <div class="queue-text"><div class="order-name">${esc(c?.name || q.name)}</div>
+                <div class="order-sub">${plat(q.platform)}<span>${esc(c?.game?.name || q.game)}</span>${left && !done && !ended ? `<span>· ${t('{time} left', { time: minutesText(left) })}</span>` : ''}</div>
+                <div class="order-sub">${status}</div></div>
+            <div class="order-tools">
+                <button class="icon-btn sm" title="${t('Move up')}" data-act="queue-move" data-key="${esc(key)}" data-v="-1" ${i === 0 ? 'disabled' : ''}>${icon('up')}</button>
+                <button class="icon-btn sm" title="${t('Move down')}" data-act="queue-move" data-key="${esc(key)}" data-v="1" ${i === queue.length - 1 ? 'disabled' : ''}>${icon('down')}</button>
+                <button class="icon-btn sm danger" title="${t('Unpin')}" data-act="pin" data-platform="${q.platform}" data-id="${esc(q.campaignId)}">${icon('close')}</button>
+            </div></div>`;
+    }).join('');
+    return `<h2 class="section-title">${icon('pin')}${t('Your queue')}<button class="btn sm ghost queue-clear" data-act="queue-clear">${t('Clear queue')}</button></h2>
+        <p class="quiet">${t('DropMiner earns these first, top to bottom, and finishes each one before moving on. When nobody is live for them, it earns your other games as usual.')}</p>
+        <div class="queue">${rows}</div>`;
+}
+
 // ---- campaign pieces (drawer + My campaigns) ------------------------------------------------
 function rewardItem(c, r) {
     const done = rewardDone(c, r);
@@ -491,7 +547,7 @@ function campaignBlock(c, showPlatform = false) {
     const where = c.channels.length === 1 ? t('Only on {channel}', { channel: esc(c.channels[0].displayName) })
         : c.channels.length ? plural(c.channels.length, 'channel') : t('Any channel with drops on');
     return `<section class="camp ${c.platform}">
-        <header class="camp-head"><h4>${esc(c.name)}</h4>${showPlatform ? plat(c.platform) : ''}${total && done + owned === total ? `<span class="done-tag">${icon('checkCircle')}${owned ? t('Nothing left') : t('Done')}</span>`
+        <header class="camp-head"><h4>${esc(c.name)}</h4>${showPlatform ? plat(c.platform) : ''}${pinButton(c, total && done + owned === total)}${total && done + owned === total ? `<span class="done-tag">${icon('checkCircle')}${owned ? t('Nothing left') : t('Done')}</span>`
             : c.endAt && c.endAt - Date.now() < 86400000 ? `<span class="soon-chip">${icon('fire')}${t('Ends in {time}', { time: `<span data-left="${c.endAt}"></span>` })}</span>` : ''}</header>
         <div class="meta">
             ${c.endAt ? mi('calendar', t('Ends {date}, {time} left', { date: dateText(c.endAt), time: `<span data-left="${c.endAt}"></span>` })) : ''}
@@ -722,6 +778,7 @@ const pages = {
         } else {
             if (!state.games.some(g => g.mine)) html += notice('info', t('You haven’t picked any games yet. Open Live drops and add the games you want.'), `<button class="btn sm" data-nav="drops">${t('Open Live drops')}</button>`);
             html += `<div class="rigs">${accounts.map(a => rig(a, state.miners.find(m => m.accountId === a.id) || {})).join('')}</div>`;
+            html += queueSection();
         }
         html += `<h2 class="section-title">${icon('chest')}${t('Recently claimed')}</h2>`;
         html += state.claims.length
@@ -1482,6 +1539,16 @@ const actions = {
     'pick-game': el => pickGame(ui.suggest?.[Number(el.dataset.i)]),
     'game-mine': el => run(api.updateGame(el.dataset.key, { mine: el.checked })),
     'game-notify': el => run(api.updateGame(el.dataset.key, { notify: el.checked })),
+    pin: async el => {
+        const was = (state.queue || []).some(q => q.platform === el.dataset.platform && String(q.campaignId) === el.dataset.id);
+        const queue = await run(api.pinCampaign(el.dataset.platform, el.dataset.id));
+        if (Array.isArray(queue)) { state.queue = queue; render(); toast(was ? t('Unpinned.') : t('Pinned as #{n} in your queue.', { n: queue.length })); }
+    },
+    'queue-move': async el => { const q = await run(api.moveQueue(el.dataset.key, Number(el.dataset.v))); if (Array.isArray(q)) { state.queue = q; render(); } },
+    'queue-clear': async () => {
+        if (!confirm(t('Clear your queue? DropMiner goes back to its normal order.'))) return;
+        const q = await run(api.clearQueue()); if (Array.isArray(q)) { state.queue = q; render(); }
+    },
     'game-up': el => run(api.moveGame(el.dataset.key, -1)),
     'game-down': el => run(api.moveGame(el.dataset.key, 1)),
     'game-remove': el => run(api.removeGame(el.dataset.key)),
@@ -1634,6 +1701,7 @@ function cleanState(next) {
     next.games = list(next.games).filter(g => g.key && g.name != null);
     next.settings = next.settings && typeof next.settings === 'object' ? next.settings : {};
     next.claims = list(next.claims);
+    next.queue = list(next.queue).filter(q => q.platform && q.campaignId != null);
     next.inventory = list(next.inventory).map(s => ({ ...s, items: list(s.items) }));
     next.platforms = next.platforms || {};
     next.miners = list(next.miners).map(m => ({ ...m, rewards: list(m.rewards), claimIssues: list(m.claimIssues), ready: list(m.ready) }));

@@ -9,6 +9,7 @@ const { EventEmitter } = require('events');
 const DEFAULTS = {
     accounts: [],
     games: [],
+    queue: [], // pinned campaigns, earned first in this order: { platform, campaignId, name, game, endAt, addedAt }
     settings: {
         discordWebhook: '',
         discordMention: '',
@@ -134,6 +135,15 @@ class Store extends EventEmitter {
             if (!key || seen.has(key)) continue;
             seen.add(key);
             data.games.push({ ...g, key, name: String(g.name).slice(0, 100), mine: g.mine !== false, notify: g.notify !== false });
+        }
+        if (Array.isArray(saved.queue)) {
+            const now = Date.now();
+            const keys = new Set();
+            data.queue = saved.queue.filter(q => isObject(q) && q.campaignId && (q.platform === 'twitch' || q.platform === 'kick')
+                && !(Number.isFinite(q.endAt) && q.endAt < now))
+                .filter(q => { const k = `${q.platform}:${q.campaignId}`; if (keys.has(k)) return false; keys.add(k); return true; })
+                .slice(0, 50)
+                .map(q => ({ platform: q.platform, campaignId: String(q.campaignId), name: String(q.name || '').slice(0, 200), game: String(q.game || '').slice(0, 100), endAt: Number.isFinite(q.endAt) ? q.endAt : null, addedAt: Number(q.addedAt) || now }));
         }
         const settings = isObject(saved.settings) ? saved.settings : {};
         for (const [key, fallback] of Object.entries(DEFAULTS.settings)) {

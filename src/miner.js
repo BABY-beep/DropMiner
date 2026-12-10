@@ -38,6 +38,7 @@ class BaseMiner extends EventEmitter {
             platform: account.platform,
             log,
             showWindow: () => store.settings.showWatchers,
+            lowQuality: () => store.settings.lowQuality !== false,
             label: account.login || account.platform,
             icon: require('path').join(__dirname, '..', 'assets', 'icon.png'),
             onViewChange: viewing => this.setState({ viewing })
@@ -212,7 +213,14 @@ class BaseMiner extends EventEmitter {
             && (!reward.startAt || reward.startAt <= now));
     }
 
-    /** Highest-priority game first; inside a game, the campaign that ends soonest. */
+    /** Position of a campaign in your queue (0 = first), or null when it isn't pinned. */
+    pinIndex(campaign) {
+        const queue = Array.isArray(this.store.data?.queue) ? this.store.data.queue : [];
+        const platform = campaign.platform || this.account.platform;
+        const i = queue.findIndex(q => q.platform === platform && String(q.campaignId) === String(campaign.id));
+        return i < 0 ? null : i;
+    }
+
     /** Rewards that can still be finished before they (or their campaign) end. */
     achievableRewards(campaign, now = Date.now()) {
         return this.pendingRewards(campaign).filter(reward => {
@@ -231,6 +239,7 @@ class BaseMiner extends EventEmitter {
 
     /**
      * Every campaign worth mining, best first:
+     * 0. your queue (pinned campaigns, in your order, even for games you don't mine),
      * 1. campaigns that end within 24h (soonest first), 2. your game order, 3. ones that can be finished,
      * 4. the one ending soonest. The campaign already being earned stays on top inside its group.
      */
@@ -239,12 +248,13 @@ class BaseMiner extends EventEmitter {
         const order = this.store.minedGameKeys();
         const rank = new Map(order.map((key, i) => [key, i]));
         const list = this.campaigns
-            .filter(c => rank.has(this.gameKeyOf(c)) && this.isActive(c, now))
+            .filter(c => (rank.has(this.gameKeyOf(c)) || this.pinIndex(c) != null) && this.isActive(c, now))
             .filter(c => c.connected !== false && this.pendingRewards(c).length > 0)
             .filter(c => !((this.claimBlocked?.get(c.id) || 0) > now))
-            .map(c => ({ c, urgent: this.isUrgent(c, now), game: rank.get(this.gameKeyOf(c)), finishable: this.achievableRewards(c, now).length > 0 }));
+            .map(c => ({ c, pin: this.pinIndex(c) ?? Infinity, urgent: this.isUrgent(c, now), game: rank.get(this.gameKeyOf(c)) ?? order.length, finishable: this.achievableRewards(c, now).length > 0 }));
         const currentId = this.current?.campaignId;
-        list.sort((a, b) => (b.urgent - a.urgent)
+        list.sort((a, b) => ((a.pin - b.pin) || 0)
+            || (b.urgent - a.urgent)
             || (a.urgent && b.urgent ? (a.c.endAt - b.c.endAt) : 0)
             || (a.game - b.game)
             || (b.finishable - a.finishable)
@@ -278,7 +288,8 @@ class BaseMiner extends EventEmitter {
             const weight = !soonFirst ? 1 : slack < RESCUE_SLACK_MIN ? 50 : slack < 6 * 60 ? 4 : left < 24 * 60 ? 2 : 1;
             const pref = 1 + 0.15 * (games - gameRank) / games; // your My games order breaks near-ties
             const listed = c.channels?.length ? new Set(c.channels.map(ch => String(ch.login).toLowerCase())) : null;
-            return { c, value: achievable.length, need, left, slack, gameRank, weight, pref, listed };
+            const pin = this.pinIndex(c);
+            return { c, value: achievable.length, need, left, slack, gameRank, weight, pref, listed, pin };
         }).filter(Boolean);
     }
 
@@ -295,6 +306,13 @@ class BaseMiner extends EventEmitter {
 
     scoreServed(served) {
         if (!served.length) return 0;
+        // Your queue beats everything: the stream that earns the highest pinned campaign wins.
+        const pins = served.filter(v => v.pin != null).map(v => v.pin);
+        const pinBonus = pins.length ? 1e6 * (1000 - Math.min(...pins)) : 0;
+        return pinBonus + this.scoreUnpinned(served);
+    }
+
+    scoreUnpinned(served) {
         if (this.store.settings.endingSoonFirst === false) {
             // Strict My games order: the best-ranked game wins, then the most rewards.
             const best = Math.min(...served.map(v => v.gameRank));
@@ -397,13 +415,31 @@ class BaseMiner extends EventEmitter {
             const soonFirst = this.store.settings.endingSoonFirst !== false;
             const rescues = soonFirst && best.served.some(v => v.slack < RESCUE_SLACK_MIN && !cur.served.includes(v));
             const better = best.score > cur.score * SWITCH_GAIN + 0.05;
-            if (cur.served.length && !rescues && !(better && stayed > MIN_STAY_MS)) return this.useStream(cur, false);
-            const why = rescues ? 'saves a campaign that is about to run out of time' : !cur.served.length ? 'the current stream no longer counts' : 'earns more';
+            const topPin = list => Math.min(Infinity, ...list.served.filter(v => v.pin != null).map(v => v.pin));
+            const pinned = topPin(best) < topPin(cur); // a campaign higher in your queue just became watchable
+            if (cur.served.length && !pinned) {
+                // Stay on a pinned campaign until it's done (only a campaign higher in your queue moves it).
+                // Finish what you started: once a reward is under way, stay until it's done
+                // (unless something higher in your queue goes live, or another campaign would run out of time).
+                const started = this.finishingCurrent(cur, values);
+                const curPinned = topPin(cur) !== Infinity;
+                if (curPinned || (started && !rescues)) return this.useStream(cur, false);
+                if (!rescues && !(better && stayed > MIN_STAY_MS)) return this.useStream(cur, false);
+            }
+            const why = pinned ? 'next in your queue' : rescues ? 'saves a campaign that is about to run out of time' : !cur.served.length ? 'the current stream no longer counts' : 'earns more';
             this.log.info(`Switching to ${best.displayName || best.login}: ${why}.`);
             return this.useStream(best, true);
         }
         if (!ranked.length) return this.goIdle(ordered);
         return this.useStream(ranked[0], true);
+    }
+
+    /** The campaign being earned has a reward in progress that can still be finished on this stream. */
+    finishingCurrent(cur, values) {
+        const id = this.current?.campaignId;
+        const v = cur.served.find(x => String(x.c.id) === String(id));
+        if (!v) return false;
+        return this.achievableRewards(v.c).some(r => (r.current || 0) > 0 && (r.current || 0) < r.required);
     }
 
     goIdle(ordered) {
@@ -418,7 +454,8 @@ class BaseMiner extends EventEmitter {
 
     /** Watches `stream` (switching when asked) and returns its most valuable campaign. */
     async useStream(stream, switching) {
-        const main = [...stream.served].sort((a, b) => (b.weight * b.value * b.pref - a.weight * a.value * a.pref)
+        const main = [...stream.served].sort((a, b) => ((a.pin ?? Infinity) - (b.pin ?? Infinity) || 0)
+            || (b.weight * b.value * b.pref - a.weight * a.value * a.pref)
             || ((a.c.endAt || Infinity) - (b.c.endAt || Infinity)))[0].c;
         const now = Date.now();
         if (switching || !this.current || this.current.channel.login !== stream.login) {

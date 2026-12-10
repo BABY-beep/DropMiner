@@ -384,8 +384,22 @@ function pushSource(gh, repo, version) {
 // The About box on the right of the repo page.
 function setAbout(gh, repo, description) {
     const about = ghJson(gh, 'PATCH', `repos/${repo}`, { description, homepage: `https://github.com/${repo}/releases/latest`, has_wiki: false, has_projects: false });
-    const topics = ghJson(gh, 'PUT', `repos/${repo}/topics`, { names: ['twitch-drops', 'kick-drops', 'twitch', 'kick', 'drops', 'free-games', 'giveaways', 'windows', 'electron', 'open-source'] });
+    // Topics are what GitHub search matches on, so the ways people type the name are all here.
+    const topics = ghJson(gh, 'PUT', `repos/${repo}/topics`, { names: ['dropminer', 'drop-miner', 'drops-miner', 'twitch-drops', 'twitch-drops-miner', 'twitch-drop-miner', 'kick-drops', 'kick-drops-miner', 'twitch', 'kick', 'drops', 'auto-claim', 'free-games', 'giveaways', 'windows', 'electron', 'open-source'] });
     return Boolean(about && topics);
+}
+
+/** Updates README.md on GitHub to the local copy, without a new release (only when it changed). */
+function pushReadme(gh, repo) {
+    const file = path.join(root, 'README.md');
+    if (!fs.existsSync(file)) return 'missing';
+    const local = fs.readFileSync(file);
+    const remote = ghJson(gh, 'GET', `repos/${repo}/contents/README.md`);
+    if (remote?.content && Buffer.from(remote.content, 'base64').equals(local)) return 'same';
+    const done = ghJson(gh, 'PUT', `repos/${repo}/contents/README.md`, {
+        message: 'README: name, search words', content: local.toString('base64'), ...(remote?.sha ? { sha: remote.sha } : {})
+    });
+    return done ? 'updated' : 'failed';
 }
 
 function copyToClipboard(file) {
@@ -405,6 +419,16 @@ function copyToClipboard(file) {
     const gh = await getGh();
     const user = await login(gh, repo);
     say(`GitHub: logged in as ${user}, publishing to ${repo}`);
+
+    if (process.argv.includes('--repo-only')) {
+        // Only the GitHub page: About box, search topics and README. No new version, nothing sent to the app.
+        line();
+        say(setAbout(gh, repo, pkg.description) ? 'About box and search topics updated.' : 'Could not update the About box (this login may not have admin rights).');
+        const readme = pushReadme(gh, repo);
+        say(readme === 'updated' ? 'README updated.' : readme === 'same' ? 'README was already up to date.' : 'Could not update the README.');
+        line(); say(`Done: https://github.com/${repo}`); say('No new version was made, so the app does not update.');
+        return;
+    }
 
     // Newest release on GitHub (asked a few times: right after a login GitHub sometimes doesn't answer yet).
     const published = (await askGitHub(gh, ['api', `repos/${repo}/releases/latest`, '--jq', '.tag_name'])).out

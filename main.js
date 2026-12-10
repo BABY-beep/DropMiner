@@ -138,6 +138,7 @@ function snapshot() {
     return {
         accounts: store.data.accounts.map(publicAccount),
         games: store.data.games,
+        queue: store.data.queue,
         settings: store.settings,
         miners: [...miners.values()].map(miner => miner.state),
         catalog: safeCatalog(),
@@ -550,6 +551,36 @@ function registerIpc() {
         broadcast();
         return store.settings;
     });
+
+    // ---- your queue: pinned campaigns are earned first, in your order -----------------------------
+    const queueChanged = () => {
+        store.save();
+        for (const miner of miners.values()) { miner.forcePlan = true; miner.wake(); }
+        broadcast();
+        return store.data.queue;
+    };
+    const queueKey = q => `${q.platform}:${q.campaignId}`;
+    ipcMain.handle('queue:pin', (_event, platform, campaignId) => {
+        platform = platform === 'kick' ? 'kick' : 'twitch';
+        campaignId = String(campaignId || '');
+        const queue = store.data.queue;
+        const at = queue.findIndex(q => queueKey(q) === `${platform}:${campaignId}`);
+        if (at >= 0) { queue.splice(at, 1); return queueChanged(); }
+        const campaign = safeCatalog().find(c => c.platform === platform && c.id === campaignId);
+        if (!campaign || queue.length >= 50) return queue;
+        queue.push({ platform, campaignId, name: campaign.name, game: campaign.game?.name || '', endAt: campaign.endAt || null, addedAt: Date.now() });
+        log.info(`Pinned "${campaign.name}" (${campaign.game?.name}) as #${queue.length} in your queue.`);
+        return queueChanged();
+    });
+    ipcMain.handle('queue:move', (_event, key, delta) => {
+        const queue = store.data.queue;
+        const from = queue.findIndex(q => queueKey(q) === String(key));
+        const to = from + (Number(delta) < 0 ? -1 : 1);
+        if (from < 0 || to < 0 || to >= queue.length) return queue;
+        [queue[from], queue[to]] = [queue[to], queue[from]];
+        return queueChanged();
+    });
+    ipcMain.handle('queue:clear', () => { store.data.queue.length = 0; return queueChanged(); });
 
     ipcMain.handle('discord:test', () => notifier.testDiscord());
 
