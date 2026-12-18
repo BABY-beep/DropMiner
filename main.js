@@ -522,6 +522,15 @@ function registerIpc() {
         for (const miner of miners.values()) miner.wake();
         catalogChanged();
     });
+    ipcMain.handle('game:account', (_event, key, accountId, on) => {
+        if (!store.setGameForAccount(String(key), String(accountId), Boolean(on))) return;
+        const account = store.account(String(accountId));
+        const game = store.game(String(key));
+        log.info(`${game.name}: ${on ? 'on' : 'off'} for ${account.platform}/${account.login}.`);
+        const miner = miners.get(account.id);
+        if (miner) { miner.forcePlan = true; miner.wake(); }
+        broadcast();
+    });
     ipcMain.handle('game:remove', (_event, key) => {
         store.removeGame(key);
         for (const miner of miners.values()) miner.wake();

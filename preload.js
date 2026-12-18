@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld('api', {
     lookupGame: name => ipcRenderer.invoke('game:lookup', name),
     updateGame: (key, patch) => ipcRenderer.invoke('game:update', key, patch),
     removeGame: key => ipcRenderer.invoke('game:remove', key),
+    setGameForAccount: (key, accountId, on) => ipcRenderer.invoke('game:account', key, accountId, on),
     moveGame: (key, delta) => ipcRenderer.invoke('game:move', key, delta),
 
     saveSettings: patch => ipcRenderer.invoke('settings:save', patch),

@@ -470,6 +470,17 @@ function lootCard(c) {
         <div class="loot-who">${plat(c.platform)}<span>${esc(c.login)}</span></div><div class="loot-time" data-ago="${c.at}"></div></div>`;
 }
 
+// ---- My games per account: each account can skip games (your brother doesn't need Overwatch) -----------
+function accountChips(g) {
+    if (state.accounts.length < 2 || !g.mine) return '';
+    const chips = state.accounts.map(a => {
+        const on = !(a.skipGames || []).includes(g.key);
+        return `<button class="acc-chip ${on ? 'is-on' : ''}" data-act="game-account" data-key="${g.key}" data-id="${esc(a.id)}" data-on="${on ? '0' : '1'}" aria-pressed="${on}"
+            title="${esc(on ? t('{login} earns {game}. Click to skip it for this account.', { login: a.login, game: g.name }) : t('{login} skips {game}. Click to earn it on this account too.', { login: a.login, game: g.name }))}">${icon(on ? 'check' : 'close')}${esc(a.login)}</button>`;
+    }).join('');
+    return `<div class="acc-chips"><span>${t('Earn on:')}</span>${chips}</div>`;
+}
+
 // ---- your queue: pinned campaigns are earned first, in your order ---------------------------------
 const queueKey = (platform, id) => `${platform}:${id}`;
 function queuePos(c) {
@@ -935,7 +946,7 @@ const pages = {
                 <span class="drag" title="${t('Drag to reorder')}">${icon('drag')}</span>
                 <span class="order-num">${i + 1}</span>
                 <div class="order-art">${img(gameArt(g.name), '', 'game')}</div>
-                <div><div class="order-name">${esc(g.name)}</div><div class="order-sub">${status}</div></div>
+                <div><div class="order-name">${esc(g.name)}</div><div class="order-sub">${status}</div>${accountChips(g)}</div>
                 <label class="toggle-field"><span>${t('Mine')}</span><span class="switch"><input type="checkbox" data-act="game-mine" data-key="${g.key}" ${g.mine ? 'checked' : ''}><i></i></span></label>
                 <label class="toggle-field"><span>${t('Notify')}</span><span class="switch"><input type="checkbox" data-act="game-notify" data-key="${g.key}" ${g.notify ? 'checked' : ''}><i></i></span></label>
                 <div class="order-tools">
@@ -1549,6 +1560,7 @@ const actions = {
         if (!confirm(t('Clear your queue? DropMiner goes back to its normal order.'))) return;
         const q = await run(api.clearQueue()); if (Array.isArray(q)) { state.queue = q; render(); }
     },
+    'game-account': el => run(api.setGameForAccount(el.dataset.key, el.dataset.id, el.dataset.on === '1')),
     'game-up': el => run(api.moveGame(el.dataset.key, -1)),
     'game-down': el => run(api.moveGame(el.dataset.key, 1)),
     'game-remove': el => run(api.removeGame(el.dataset.key)),

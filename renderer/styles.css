@@ -1017,3 +1017,13 @@ html[lang=ar] .plat { letter-spacing: 0; }
 .queue-hint { display: flex; align-items: center; gap: 8px; margin-top: 18px; }
 .queue-hint .ic { width: 16px; height: 16px; color: var(--gold); flex: none; }
 @media (max-width: 760px) { .queue-row { grid-template-columns: 30px minmax(0, 1fr) auto; } .queue-slots { display: none; } }
+
+/* ---- My games: which accounts earn each game ---- */
+.acc-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 7px; font-size: 12px; color: var(--haze); }
+.acc-chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px 0 6px; border-radius: 999px; border: 1px dashed var(--seam-2); background: transparent; color: var(--haze); font: 600 12px/1 var(--ui); cursor: pointer; text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--haze) 60%, transparent); }
+.acc-chip .ic { width: 12px; height: 12px; }
+.acc-chip .plat { transform: scale(.85); }
+.acc-chip.is-on { border-style: solid; border-color: var(--gold); background: var(--gold-wash); color: var(--frost); text-decoration: none; }
+.acc-chip.is-on .ic { color: var(--gold); }
+.acc-chip:hover { border-color: var(--haze); }
+.acc-chip:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }

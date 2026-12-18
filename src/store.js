@@ -126,7 +126,8 @@ class Store extends EventEmitter {
         const data = structuredClone(DEFAULTS);
         const accounts = Array.isArray(saved.accounts) ? saved.accounts : [];
         data.accounts = accounts.filter(a => isObject(a) && a.id && a.login && (a.platform === 'twitch' || a.platform === 'kick'))
-            .map(a => ({ ...a, id: String(a.id), login: String(a.login), partition: a.partition || `persist:acc-${a.id}` }));
+            .map(a => ({ ...a, id: String(a.id), login: String(a.login), partition: a.partition || `persist:acc-${a.id}`,
+                skipGames: Array.isArray(a.skipGames) ? a.skipGames.filter(k => typeof k === 'string').slice(0, 500) : [] }));
         const games = Array.isArray(saved.games) ? saved.games : [];
         const seen = new Set();
         for (const g of games) {
@@ -262,7 +263,22 @@ class Store extends EventEmitter {
     }
 
     /** Games to mine, in priority order. */
-    minedGameKeys() { return this.data.games.filter(game => game.mine).map(game => game.key); }
+    /** Games to mine, in priority order. With an account: minus the games turned off for that account. */
+    minedGameKeys(accountId) {
+        const skip = new Set(accountId ? (this.account(accountId)?.skipGames || []) : []);
+        return this.data.games.filter(game => game.mine && !skip.has(game.key)).map(game => game.key);
+    }
+
+    /** Turns one game on or off for one account (My games → the account chips under each game). */
+    setGameForAccount(key, accountId, on) {
+        const account = this.account(accountId);
+        if (!account || !this.game(key)) return false;
+        const skip = new Set(account.skipGames || []);
+        if (on) skip.delete(key); else skip.add(key);
+        account.skipGames = [...skip];
+        this.save();
+        return true;
+    }
 
     addClaim(claim) {
         this.data.claims.unshift({ at: Date.now(), ...claim });

@@ -245,7 +245,7 @@ class BaseMiner extends EventEmitter {
      */
     orderedCampaigns() {
         const now = Date.now();
-        const order = this.store.minedGameKeys();
+        const order = this.store.minedGameKeys(this.account.id);
         const rank = new Map(order.map((key, i) => [key, i]));
         const list = this.campaigns
             .filter(c => (rank.has(this.gameKeyOf(c)) || this.pinIndex(c) != null) && this.isActive(c, now))
@@ -273,7 +273,7 @@ class BaseMiner extends EventEmitter {
 
     /** What each campaign is worth right now: finishable rewards, watch time still needed, slack before it ends. */
     campaignValues(ordered, now = Date.now()) {
-        const order = this.store.minedGameKeys();
+        const order = this.store.minedGameKeys(this.account.id);
         const rank = new Map(order.map((key, i) => [key, i]));
         const games = Math.max(1, order.length);
         const soonFirst = this.store.settings.endingSoonFirst !== false;
@@ -521,7 +521,7 @@ class BaseMiner extends EventEmitter {
     }
 
     unlinkedWanted() {
-        const keys = new Set(this.store.minedGameKeys());
+        const keys = new Set(this.store.minedGameKeys(this.account.id));
         return this.campaigns.filter(campaign => keys.has(this.gameKeyOf(campaign))
             && this.isActive(campaign) && campaign.connected === false && this.pendingRewards(campaign).length);
     }
