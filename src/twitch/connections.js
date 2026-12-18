@@ -51,11 +51,28 @@ const EXTRACT = String.raw`
 })();
 `;
 
+// Twitch only draws connections as they scroll into view, and long lists hide the rest behind "Show more".
+// Scrolls every scrolling area to the bottom and opens those lists, so linked accounts lower on the page count too.
+const REVEAL = String.raw`
+(() => {
+    let opened = 0;
+    const more = /^(show more|see more|see all|view all|load more|afficher plus|voir plus|tout afficher|mostrar más|ver más|mehr anzeigen|alle anzeigen|mostra altro|mostrar mais|ver mais|عرض المزيد|إظهار المزيد|عرض الكل)$/i;
+    for (const b of document.querySelectorAll('button, a[role="button"]')) {
+        const text = (b.innerText || b.getAttribute('aria-label') || '').trim();
+        if (more.test(text) && !b.disabled) { b.click(); opened++; }
+    }
+    const areas = [document.scrollingElement, ...document.querySelectorAll('.simplebar-scroll-content, [data-simplebar] .simplebar-content-wrapper, main, main *')]
+        .filter(el => el && el.scrollHeight > el.clientHeight + 20);
+    for (const el of areas.slice(0, 30)) el.scrollTop = el.scrollHeight;
+    return opened;
+})();
+`;
+
 async function readTwitchConnections(partition) {
     const win = new BrowserWindow({
         show: false,
         width: 1200,
-        height: 1000,
+        height: 3000,
         skipTaskbar: true,
         focusable: false,
         webPreferences: { partition, offscreen: true, sandbox: true, contextIsolation: true, backgroundThrottling: false }
@@ -72,6 +89,8 @@ async function readTwitchConnections(partition) {
         for (let i = 0; i < 40; i++) {
             await sleep(1000);
             if (win.isDestroyed()) return { ok: false };
+            const opened = await withTimeout(win.webContents.executeJavaScript(REVEAL), 5000, 'Showing all connections').catch(() => 0);
+            if (opened) { stable = 0; await sleep(800); }
             const result = await withTimeout(win.webContents.executeJavaScript(EXTRACT), 10000, 'Reading connections').catch(error => { lastError = error; return null; });
             if (!result) continue;
             diag = result.diag || diag;
@@ -80,7 +99,9 @@ async function readTwitchConnections(partition) {
             if (result.complete && result.settingsLoaded && (result.linked.length || result.notLinked.length)) {
                 stable = signature === last ? stable + 1 : 0;
                 last = signature;
-                if (stable >= 2) return { ok: true, linked: result.linked, notLinked: result.notLinked };
+                // Apps with no name show up as their Twitch ID ("x2nfeda4neu...:"): nothing to show or match.
+                const named = list => list.filter(name => !/^[a-z0-9]{20,}:?$/i.test(name));
+                if (stable >= 2) return { ok: true, linked: named(result.linked), notLinked: named(result.notLinked) };
             }
             // No buttons found at all: the page didn't load right or is in another layout. Don't guess "not linked".
             if (i > 25 && result.complete && result.settingsLoaded && !result.linked.length && !result.notLinked.length) return { ok: false, diag };

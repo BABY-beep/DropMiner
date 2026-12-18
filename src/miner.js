@@ -750,7 +750,7 @@ class BaseMiner extends EventEmitter {
 
         reward.claimed = true;
         const drops = this.store.data.claimedDrops || (this.store.data.claimedDrops = {});
-        drops[`${campaign.id}:${reward.id}`] = Date.now();
+        drops[`${this.account.id}:${campaign.id}:${reward.id}`] = Date.now(); // per account: never shared between accounts
         const cutoff = Date.now() - 90 * 86400000;
         for (const [key, at] of Object.entries(drops)) if (at < cutoff) delete drops[key];
         this.log.info(`Claimed "${reward.name}" (${campaign.game?.name}).`);

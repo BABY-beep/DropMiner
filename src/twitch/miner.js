@@ -257,7 +257,7 @@ class TwitchMiner extends BaseMiner {
     claimStatus(reward, campaign, awarded, isClaimed, sharedInCampaign = false) {
         const done = { claimed: true, owned: false, claimedAt: null };
         if (isClaimed) return done;
-        const local = this.store.data.claimedDrops?.[`${campaign.id}:${reward.id}`];
+        const local = this.store.data.claimedDrops?.[`${this.account.id}:${campaign.id}:${reward.id}`];
         if (local) return { ...done, claimedAt: local };
         const ids = (reward.benefitIds || []).filter(Boolean);
         const notDone = { claimed: false, owned: false, claimedAt: null };

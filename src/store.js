@@ -56,7 +56,7 @@ const DEFAULTS = {
     notified: {},      // campaignKey -> { at, messageId, endsAt, game }
     endingWarned: {},  // campaignKey -> true
     claims: [],        // newest first
-    claimedDrops: {},  // "campaignId:dropId" -> time DropMiner claimed it
+    claimedDrops: {},  // "accountId:campaignId:dropId" -> time DropMiner claimed it (each account its own)
     freebies: { claimed: {}, hidden: {}, opened: {}, seen: {}, seeded: false }
 };
 
@@ -157,6 +157,7 @@ class Store extends EventEmitter {
         }
         for (const key of ['notified', 'endingWarned', 'claimedDrops']) if (isObject(saved[key])) data[key] = saved[key];
         if (Array.isArray(saved.claims)) data.claims = saved.claims.filter(isObject).slice(0, 200);
+        data.claimedDrops = ownClaims(data.claimedDrops, data.claims, data.accounts);
         return data;
     }
 
@@ -268,6 +269,25 @@ class Store extends EventEmitter {
         this.data.claims = this.data.claims.slice(0, 200);
         this.save();
     }
+}
+
+/**
+ * Before 2.8.11 a claim was saved without its account, so one account's claim made every other account
+ * skip that reward. Old entries are given to the account that really claimed them (from the claim history,
+ * saved at the same moment); ones that can't be traced are dropped, and Twitch's own inventory decides.
+ */
+function ownClaims(drops, claims, accounts) {
+    const out = {};
+    for (const [key, at] of Object.entries(drops || {})) {
+        if (!Number.isFinite(at)) continue;
+        const parts = key.split(':');
+        if (parts.length >= 3) { out[key] = at; continue; }
+        const match = (claims || []).find(c => c && c.accountId && Math.abs((c.at || 0) - at) < 5000);
+        const twitch = (accounts || []).filter(a => a.platform === 'twitch');
+        const owner = match?.accountId || (twitch.length === 1 ? twitch[0].id : null);
+        if (owner) out[`${owner}:${key}`] = at;
+    }
+    return out;
 }
 
 module.exports = { Store };
